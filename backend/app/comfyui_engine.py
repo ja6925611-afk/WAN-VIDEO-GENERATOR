@@ -24,9 +24,16 @@ DEFAULT_NEGATIVE = (
     "low quality, blurry, static image, distorted anatomy, extra fingers, "
     "text, watermark, oversaturated, malformed hands"
 )
+REQUIRED_MODELS = {
+    "UNETLoader": ("unet_name", "wan2.2_ti2v_5B_fp16.safetensors"),
+    "CLIPLoader": ("clip_name", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+    "VAELoader": ("vae_name", "wan2.2_vae.safetensors"),
+}
+
 
 def _base_url() -> str:
     return os.getenv("COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/")
+
 
 def _request(url: str, data: bytes | None = None, headers: dict | None = None, timeout: int = 60) -> bytes:
     req = urllib.request.Request(url, data=data, headers=headers or {})
@@ -36,10 +43,25 @@ def _request(url: str, data: bytes | None = None, headers: dict | None = None, t
     except (urllib.error.URLError, TimeoutError) as exc:
         raise WanRuntimeError(f"ComfyUI request failed: {exc}") from exc
 
+
 def _json(url: str, payload: dict | None = None) -> dict:
     data = None if payload is None else json.dumps(payload).encode()
     headers = {} if data is None else {"Content-Type": "application/json"}
     return json.loads(_request(url, data, headers).decode())
+
+
+def _model_choices(object_info: dict, node_name: str, input_name: str) -> set[str]:
+    """Read the installed model names from ComfyUI's /object_info schema."""
+    node = object_info.get(node_name, {})
+    required = node.get("input", {}).get("required", {})
+    definition = required.get(input_name)
+    if not isinstance(definition, (list, tuple)) or not definition:
+        return set()
+    choices = definition[0]
+    if not isinstance(choices, (list, tuple, set)):
+        return set()
+    return {str(choice) for choice in choices}
+
 
 def check_comfyui_runtime() -> dict:
     url = _base_url()
@@ -47,33 +69,58 @@ def check_comfyui_runtime() -> dict:
         queue = _json(url + "/queue")
         info = _json(url + "/system_stats")
         obj = _json(url + "/object_info")
-        required = ["UNETLoader", "CLIPLoader", "VAELoader", "CLIPTextEncode",
-                    "ModelSamplingSD3", "Wan22ImageToVideoLatent", "KSampler",
-                    "VAEDecode", "CreateVideo", "SaveVideo"]
+        required = [
+            "UNETLoader", "CLIPLoader", "VAELoader", "CLIPTextEncode",
+            "ModelSamplingSD3", "Wan22ImageToVideoLatent", "KSampler",
+            "VAEDecode", "CreateVideo", "SaveVideo",
+        ]
         missing = [name for name in required if name not in obj]
+        missing_models = []
+        for node_name, (input_name, model_name) in REQUIRED_MODELS.items():
+            choices = _model_choices(obj, node_name, input_name)
+            if model_name not in choices:
+                missing_models.append(model_name)
+
         devices = info.get("devices", [])
-        gpu = devices[0].get("name") if devices else None
-        vram = round(devices[0].get("vram_total", 0) / (1024**3), 2) if devices else 0
+        gpu_devices = [
+            device for device in devices
+            if float(device.get("vram_total", 0) or 0) > 0
+        ]
+        gpu = gpu_devices[0] if gpu_devices else None
+        gpu_name = gpu.get("name") if gpu else None
+        vram = round(float(gpu.get("vram_total", 0)) / (1024**3), 2) if gpu else 0
+        ready = not missing and not missing_models and gpu is not None
+        reasons = []
+        if missing:
+            reasons.append("missing nodes: " + ", ".join(missing))
+        if missing_models:
+            reasons.append("missing model files: " + ", ".join(missing_models))
+        if gpu is None:
+            reasons.append("no GPU device with VRAM was reported by ComfyUI")
         return {
-            "backend": "comfyui", "ready": not missing,
+            "backend": "comfyui", "ready": ready,
             "comfyui_url": url, "comfyui_reachable": True,
-            "gpu_name": gpu, "vram_gb": vram,
-            "missing_nodes": missing, "queue_running": len(queue.get("queue_running", [])),
+            "gpu_name": gpu_name, "vram_gb": vram,
+            "gpu_available": gpu is not None,
+            "missing_nodes": missing, "missing_model_files": missing_models,
+            "queue_running": len(queue.get("queue_running", [])),
             "queue_pending": len(queue.get("queue_pending", [])),
             "model_files_required": [
                 "diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
                 "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
                 "vae/wan2.2_vae.safetensors",
             ],
-            "note": "ComfyUI is reachable and required nodes are available." if not missing
-                   else "ComfyUI is missing required Wan 2.2 workflow nodes: " + ", ".join(missing),
+            "note": "ComfyUI, GPU, required nodes, and Wan 2.2 model files are ready."
+                   if ready else "ComfyUI is reachable but not generation-ready: " + "; ".join(reasons),
         }
     except Exception as exc:
         return {
             "backend": "comfyui", "ready": False, "comfyui_url": url,
             "comfyui_reachable": False, "gpu_name": None, "vram_gb": 0,
-            "missing_nodes": [], "note": f"ComfyUI is not reachable or not ready: {exc}",
+            "gpu_available": False, "missing_nodes": [], "missing_model_files": [],
+            "note": f"ComfyUI is not reachable or not ready: {exc}",
         }
+
 
 def _upload_image(image_path: Path, client_id: str) -> str:
     boundary = "----WanUpload" + uuid.uuid4().hex
@@ -85,6 +132,7 @@ def _upload_image(image_path: Path, client_id: str) -> str:
         "Content-Type": f"multipart/form-data; boundary={boundary}"
     }).decode())
     return result["name"]
+
 
 def build_api_workflow(prompt: str, size: str, frame_num: int, seed: int,
                        uploaded_image: str | None, job_id: str) -> dict:
@@ -120,6 +168,7 @@ def build_api_workflow(prompt: str, size: str, frame_num: int, seed: int,
     if uploaded_image:
         graph["56"] = {"class_type": "LoadImage", "inputs": {"image": uploaded_image}}
     return graph
+
 
 async def run_comfyui_generation(*, job_id: str, prompt: str, image_path: Path | None,
                                  size: str, frame_num: int, seed: int,

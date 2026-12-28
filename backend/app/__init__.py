@@ -1,0 +1,1 @@
+"""WAN-VIDEO-GENERATOR backend."""

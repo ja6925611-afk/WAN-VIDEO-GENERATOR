@@ -27,3 +27,9 @@ def test_generation_api_is_locked_without_server_secret() -> None:
         data={"prompt": "A cinematic desert sunrise over the dunes."},
     )
     assert response.status_code in {401, 503}
+
+
+def test_arabic_generation_page_is_served() -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "استوديو أفق لتوليد الفيديو" in response.text

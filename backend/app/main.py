@@ -197,3 +197,10 @@ def download_generated_video(
     if not path.is_file():
         raise HTTPException(status_code=410, detail="Generated video file is no longer available.")
     return FileResponse(path, media_type="video/mp4", filename=f"{job_id}.mp4")
+
+
+@app.get("/", include_in_schema=False)
+def web_app() -> FileResponse:
+    """Serve the mobile-friendly Arabic generation page."""
+    page = Path(__file__).parent / "static" / "index.html"
+    return FileResponse(page, media_type="text/html")

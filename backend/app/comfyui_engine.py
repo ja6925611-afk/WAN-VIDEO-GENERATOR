@@ -114,7 +114,7 @@ def build_api_workflow(prompt: str, size: str, frame_num: int, seed: int,
         "57": {"class_type": "CreateVideo", "inputs": {"images": ["8", 0], "fps": 24}},
         "58": {"class_type": "SaveVideo", "inputs": {
             "video": ["57", 0], "filename_prefix": f"wan_jobs/{job_id}",
-            "format": "auto", "codec": "auto",
+            "format": "mp4", "codec": "h264",
         }},
     }
     if uploaded_image:

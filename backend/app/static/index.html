@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>استوديو أفق | WAN Video Generator</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;padding:20px;background:linear-gradient(145deg,#101a2d,#0b1220 55%);min-height:100vh}
+main{max-width:760px;margin:28px auto;background:#121c2d;border:1px solid #26354d;border-radius:20px;padding:24px;box-shadow:0 18px 60px #0005}
+h1{font-size:1.6rem;margin:0 0 6px}p{color:#9ca3af;line-height:1.7}.sub{margin:0 0 22px}
+label{display:block;font-weight:650;margin:16px 0 8px}
+input,textarea,select{width:100%;background:#0b1322;border:1px solid #34445d;border-radius:11px;padding:12px;color:#f9fafb;font:inherit}
+textarea{min-height:120px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+button{border:0;border-radius:12px;padding:14px 18px;font:inherit;font-weight:750;cursor:pointer;background:#2563eb;color:white;width:100%;margin-top:20px}
+button:disabled{opacity:.5;cursor:wait}
+.note{font-size:.9rem;color:#aab6c8;margin-top:10px}
+#status{margin-top:18px;padding:14px;background:#0b1322;border:1px solid #34445d;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+progress{width:100%;height:12px;margin-top:12px;accent-color:#3b82f6}
+video{width:100%;margin-top:18px;border-radius:12px;background:#000}
+a{color:#93c5fd}
+.pill{display:inline-block;padding:5px 10px;border-radius:30px;background:#24364f;color:#bfdbfe;font-size:.82rem}
+@media(max-width:560px){body{padding:10px}main{padding:18px;margin:10px auto}.row{grid-template-columns:1fr}h1{font-size:1.35rem}}
+</style>
+</head>
+<body>
+<main>
+  <span class="pill">Wan 2.2 TI2V-5B · T2V + I2V</span>
+  <h1>استوديو أفق لتوليد الفيديو</h1>
+  <p class="sub">اكتب وصف المشهد أو ارفع صورة لتحريكها. لن يبدأ التوليد إلا إذا كان محرك Wan 2.2 والعتاد جاهزين فعلياً.</p>
+
+  <label for="key">مفتاح تشغيل الخدمة</label>
+  <input id="key" type="password" autocomplete="off" placeholder="API_ACCESS_TOKEN">
+  <p class="note">أدخل المفتاح الذي أعددته على الخادم. لا تحفظ الصفحة المفتاح في المتصفح.</p>
+
+  <label for="prompt">وصف الفيديو</label>
+  <textarea id="prompt" minlength="5" maxlength="2000" placeholder="مثال: لقطة سينمائية لصحراء ليبيا وقت الغروب، حركة كاميرا بطيئة، إضاءة ذهبية وتفاصيل واقعية..." required></textarea>
+
+  <div class="row">
+    <div>
+      <label for="size">اتجاه الفيديو</label>
+      <select id="size"><option value="1280*704">أفقي — مناسب لفيسبوك</option><option value="704*1280">عمودي — مناسب للريلز</option></select>
+    </div>
+    <div>
+      <label for="duration">المدة التقريبية</label>
+      <select id="duration"><option value="49">ثانيتان</option><option value="121">5 ثوانٍ</option><option value="241">10 ثوانٍ</option></select>
+    </div>
+  </div>
+
+  <label for="image">صورة البداية (اختياري — I2V)</label>
+  <input id="image" type="file" accept="image/jpeg,image/png,image/webp">
+  <p class="note">بدون صورة: نص إلى فيديو. مع صورة: صورة إلى فيديو. الحد الأقصى 20 ميغابايت.</p>
+
+  <button id="start">ابدأ توليد الفيديو</button>
+  <div id="status" role="status" aria-live="polite">جارٍ فحص جاهزية محرك التوليد...</div>
+  <progress id="progress" max="100" value="0"></progress>
+  <video id="result" controls playsinline hidden></video>
+  <p id="download" hidden><a id="downloadLink" download="ofoq-generated.mp4">تنزيل الفيديو MP4</a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let activeUrl=null;
+async function check(){
+  try{
+    const r=await fetch('/v1/capabilities');const d=await r.json();
+    if(d.generation_ready){$('status').textContent='المحرك جاهز. يمكنك بدء التوليد.';}
+    else{$('status').textContent='المحرك غير جاهز حالياً. '+(d.runtime?.note||'تحقق من إعداد Wan 2.2 والعتاد.');}
+  }catch(e){$('status').textContent='تعذر الاتصال بخدمة التوليد.';}
+}
+function sleep(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+$('start').addEventListener('click',async()=>{
+  const key=$('key').value.trim(),prompt=$('prompt').value.trim(),file=$('image').files[0];
+  if(!key||prompt.length<5){$('status').textContent='أدخل مفتاح الخدمة ووصفاً لا يقل عن 5 أحرف.';return;}
+  if(file&&file.size>20*1024*1024){$('status').textContent='حجم الصورة يتجاوز 20 ميغابايت.';return;}
+  const form=new FormData();form.append('prompt',prompt);form.append('size',$('size').value);form.append('frame_num',$('duration').value);form.append('seed','-1');if(file)form.append('image',file);
+  $('start').disabled=true;$('result').hidden=true;$('download').hidden=true;$('progress').value=0;$('status').textContent='جارٍ إرسال طلب التوليد...';
+  try{
+    const created=await fetch('/v1/generate',{method:'POST',headers:{'X-API-Key':key},body:form});
+    const c=await created.json();if(!created.ok)throw new Error(c.detail||'تعذر بدء التوليد.');
+    $('status').textContent='تم إنشاء المهمة: '+c.job_id+'\nبانتظار بدء Wan 2.2...';
+    let job;
+    for(let i=0;i<720;i++){
+      await sleep(2500);
+      const response=await fetch(c.status_url,{headers:{'X-API-Key':key}});
+      job=await response.json();if(!response.ok)throw new Error(job.detail||'تعذر قراءة حالة المهمة.');
+      $('progress').value=job.progress||0;
+      const logs=(job.logs||[]).slice(-5).map(x=>x.message).join('\n');
+      $('status').textContent='الحالة: '+job.status+' · '+(job.progress||0)+'%\n'+logs;
+      if(job.status==='completed'||job.status==='failed')break;
+    }
+    if(!job||!['completed','failed'].includes(job.status))throw new Error('ما زالت المهمة قيد التنفيذ؛ أعد فتح سجل المهمة لاحقاً.');
+    if(job.status==='failed')throw new Error(job.error||'فشل التوليد.');
+    const videoResponse=await fetch('/v1/jobs/'+c.job_id+'/video',{headers:{'X-API-Key':key}});
+    if(!videoResponse.ok)throw new Error('تم التوليد لكن تعذر تنزيل ملف MP4.');
+    const blob=await videoResponse.blob();if(activeUrl)URL.revokeObjectURL(activeUrl);activeUrl=URL.createObjectURL(blob);
+    $('result').src=activeUrl;$('result').hidden=false;$('downloadLink').href=activeUrl;$('download').hidden=false;
+    $('status').textContent='اكتمل التوليد وتم التحقق من ملف MP4. المدة: '+Number(job.media.duration_seconds).toFixed(2)+' ثانية.';
+  }catch(e){$('status').textContent='لم يكتمل الطلب: '+e.message;}
+  finally{$('start').disabled=false;}
+});
+check();
+</script>
+</body>
+</html>

@@ -38,11 +38,14 @@ def check_runtime() -> dict:
 
     required = (
         root / "generate.py",
-        model / "diffusion_pytorch_model.safetensors",
+        model / "diffusion_pytorch_model.safetensors.index.json",
         model / "models_t5_umt5-xxl-enc-bf16.pth",
         model / "Wan2.2_VAE.pth",
     )
     missing = [str(p) for p in required if not p.exists()]
+    shards = sorted(model.glob("diffusion_pytorch_model-*.safetensors"))
+    if len(shards) < 3:
+        missing.append(f"{model}/diffusion_pytorch_model-*.safetensors (expected 3 shards)")
     ffprobe = shutil.which("ffprobe")
     ready = cuda and vram >= 24 and not missing and ffprobe is not None
     return {

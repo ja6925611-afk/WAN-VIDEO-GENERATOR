@@ -5,7 +5,7 @@ Standalone Arabic/English studio for real Wan 2.2 text-to-video (T2V) and image-
 > No mock generation. A job is marked complete only after the official Wan2.2 inference process writes an MP4 and ffprobe validates its video stream and duration.
 
 ## Implemented in this repository
-- FastAPI health and runtime-capability endpoints.
+- Mobile-friendly Arabic RTL generation page served at the API root (/).\n- FastAPI health and runtime-capability endpoints.
 - Authenticated generation endpoint (X-API-Key).
 - T2V and I2V requests using the official Wan2.2 TI2V-5B generate.py.
 - Asynchronous inference subprocess and JSON-backed job status/logs.

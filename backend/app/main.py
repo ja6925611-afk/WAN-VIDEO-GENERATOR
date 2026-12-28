@@ -15,10 +15,26 @@ from fastapi.responses import FileResponse
 from app.job_store import get_job, list_jobs, save_job
 from app.wan_engine import (
     WanRuntimeError,
-    check_runtime,
-    run_wan_generation,
+    check_runtime as check_official_runtime,
+    run_wan_generation as run_official_wan_generation,
     validate_mp4,
 )
+from app.comfyui_engine import (
+    check_comfyui_runtime,
+    run_comfyui_generation,
+)
+
+def check_runtime() -> dict:
+    """Select the configured inference backend without changing the default."""
+    if os.getenv("WAN_ENGINE", "official").lower() == "comfyui":
+        return check_comfyui_runtime()
+    return check_official_runtime()
+
+async def run_wan_generation(**kwargs) -> Path:
+    """Dispatch generation to the selected real inference backend."""
+    if os.getenv("WAN_ENGINE", "official").lower() == "comfyui":
+        return await run_comfyui_generation(**kwargs)
+    return await run_official_wan_generation(**kwargs)
 
 app = FastAPI(
     title="WAN-VIDEO-GENERATOR API",

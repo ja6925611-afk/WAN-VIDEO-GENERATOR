@@ -110,7 +110,7 @@ def capabilities() -> dict:
 async def create_generation(
     background_tasks: BackgroundTasks,
     prompt: str = Form(..., min_length=5, max_length=2000),
-    size: str = Form("832*480"),
+    size: str = Form("1280*704"),
     frame_num: int = Form(49),
     seed: int = Form(-1),
     image: UploadFile | None = File(None),
@@ -120,7 +120,7 @@ async def create_generation(
     runtime = check_runtime()
     if not runtime["ready"]:
         raise HTTPException(status_code=503, detail=runtime["note"])
-    if size not in {"1280*704", "704*1280", "832*480", "480*832"}:
+    if size not in {"1280*704", "704*1280"}:
         raise HTTPException(status_code=422, detail="Unsupported size for TI2V-5B.")
     if frame_num < 5 or frame_num > 241 or (frame_num - 1) % 4 != 0:
         raise HTTPException(status_code=422, detail="frame_num must be 4n+1, between 5 and 241.")

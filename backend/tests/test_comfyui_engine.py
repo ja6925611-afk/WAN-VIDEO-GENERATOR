@@ -1,3 +1,4 @@
+from app import comfyui_engine
 from app.comfyui_engine import build_api_workflow
 
 
@@ -35,3 +36,51 @@ def test_comfyui_i2v_workflow_connects_uploaded_image() -> None:
     assert graph["55"]["inputs"]["start_image"] == ["56", 0]
     assert graph["55"]["inputs"]["width"] == 704
     assert graph["55"]["inputs"]["height"] == 1280
+
+
+def _valid_comfy_object_info() -> dict:
+    return {
+        "UNETLoader": {"input": {"required": {"unet_name": [[
+            "wan2.2_ti2v_5B_fp16.safetensors"
+        ], {}]}}},
+        "CLIPLoader": {"input": {"required": {"clip_name": [[
+            "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+        ], {}]}}},
+        "VAELoader": {"input": {"required": {"vae_name": [[
+            "wan2.2_vae.safetensors"
+        ], {}]}}},
+        **{
+            name: {}
+            for name in (
+                "CLIPTextEncode", "ModelSamplingSD3", "Wan22ImageToVideoLatent",
+                "KSampler", "VAEDecode", "CreateVideo", "SaveVideo",
+            )
+        },
+    }
+
+
+def test_comfyui_readiness_requires_gpu_nodes_and_all_wan_models(monkeypatch) -> None:
+    object_info = _valid_comfy_object_info()
+
+    def fake_json(url: str, payload=None) -> dict:
+        if url.endswith("/queue"):
+            return {"queue_running": [], "queue_pending": []}
+        if url.endswith("/system_stats"):
+            return {"devices": [{"name": "Test GPU", "vram_total": 16 * 1024**3}]}
+        if url.endswith("/object_info"):
+            return object_info
+        raise AssertionError(f"Unexpected ComfyUI endpoint: {url}")
+
+    monkeypatch.setenv("COMFYUI_URL", "http://comfy.test")
+    monkeypatch.setattr(comfyui_engine, "_json", fake_json)
+
+    ready = comfyui_engine.check_comfyui_runtime()
+    assert ready["ready"] is True
+    assert ready["gpu_available"] is True
+    assert ready["gpu_name"] == "Test GPU"
+    assert ready["missing_model_files"] == []
+
+    del object_info["VAELoader"]["input"]["required"]["vae_name"]
+    not_ready = comfyui_engine.check_comfyui_runtime()
+    assert not_ready["ready"] is False
+    assert "wan2.2_vae.safetensors" in not_ready["missing_model_files"]

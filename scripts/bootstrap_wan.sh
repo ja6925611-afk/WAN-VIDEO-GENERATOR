@@ -11,13 +11,21 @@ if ! command -v ffprobe >/dev/null 2>&1; then
   echo "ffprobe is required; install ffmpeg first" >&2; exit 1
 fi
 python - <<'PY'
+import shutil
 import torch
-assert torch.__version__ >= "2.4", f"PyTorch >=2.4 required; found {torch.__version__}"
-assert torch.cuda.is_available(), "CUDA GPU required for Wan2.2 inference"
-vram = torch.cuda.get_device_properties(0).total_memory / 1024**3
+from packaging.version import Version
+if Version(torch.__version__.split("+")[0]) < Version("2.4"):
+    raise SystemExit(f"PyTorch >=2.4 required; found {torch.__version__}")
+if not torch.cuda.is_available():
+    raise SystemExit("CUDA GPU required for Wan2.2 inference")
+vram = torch.cuda.get_device_properties(0).total_memory / (1024**3)
 print(f"Detected {torch.cuda.get_device_name(0)} with {vram:.2f} GiB VRAM")
 if vram < 24:
     raise SystemExit("Official TI2V-5B 720p profile requires at least 24 GiB VRAM.")
+free_gb = shutil.disk_usage(".").free / (1024**3)
+print(f"Available disk space: {free_gb:.1f} GiB")
+if free_gb < 45:
+    raise SystemExit("At least 45 GiB free disk space is recommended for model files and runtime.")
 PY
 
 mkdir -p "$(dirname "$ROOT")" "$(dirname "$MODEL")"

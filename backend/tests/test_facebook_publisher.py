@@ -8,7 +8,7 @@ def test_publisher_refuses_when_disabled(tmp_path: Path):
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"not-a-real-mp4")
     publisher = FacebookPagePublisher(
-        graph_api_version="vXX.X", page_id="", page_access_token="", enabled=False
+        graph_api_version="v22.0", page_id="", page_access_token="", enabled=False
     )
     try:
         asyncio.run(publisher.publish_video(video, title="test", description="test"))
@@ -20,7 +20,7 @@ def test_publisher_refuses_when_disabled(tmp_path: Path):
 
 def test_publisher_refuses_missing_file():
     publisher = FacebookPagePublisher(
-        graph_api_version="vXX.X", page_id="page", page_access_token="secret", enabled=True
+        graph_api_version="v22.0", page_id="page", page_access_token="secret", enabled=True
     )
     try:
         asyncio.run(publisher.publish_video(
@@ -36,7 +36,7 @@ def test_publisher_refuses_unconfigured_credentials(tmp_path: Path):
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"placeholder")
     publisher = FacebookPagePublisher(
-        graph_api_version="vXX.X", page_id="", page_access_token="", enabled=True
+        graph_api_version="v22.0", page_id="", page_access_token="", enabled=True
     )
     try:
         asyncio.run(publisher.publish_video(video, title="test", description="test"))
